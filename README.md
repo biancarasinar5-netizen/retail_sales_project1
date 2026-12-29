@@ -1,227 +1,243 @@
-# Retail Sales Analysis SQL Project
+# Retail Sales Analysis (SQL, MySQL)
 
-## Project Overview
+Exploratory and business analysis of 2,000 retail transactions (Jan 2022 to Dec 2023) using MySQL.
 
-**Project Title**: Retail Sales Analysis  
-**Level**: Beginner  
-**Database**: `p1_retail_db`
+The project started from the [Zero Analyst](https://www.youtube.com/@zero_analyst) beginner SQL tutorial. I ported it from PostgreSQL to MySQL, rebuilt the data import after finding silent data loss, made my own decisions on missing values, and checked each business question against the data instead of taking the original wording at face value. The notes below explain those decisions.
 
-This project is designed to demonstrate SQL skills and techniques typically used by data analysts to explore, clean, and analyze retail sales data. The project involves setting up a retail sales database, performing exploratory data analysis (EDA), and answering specific business questions through SQL queries. This project is ideal for those who are starting their journey in data analysis and want to build a solid foundation in SQL.
+## Dataset
 
-## Objectives
+One table, `retail_sales`, one row per transaction:
 
-1. **Set up a retail sales database**: Create and populate a retail sales database with the provided sales data.
-2. **Data Cleaning**: Identify and remove any records with missing or null values.
-3. **Exploratory Data Analysis (EDA)**: Perform basic exploratory data analysis to understand the dataset.
-4. **Business Analysis**: Use SQL to answer specific business questions and derive insights from the sales data.
+| Column | Type | Description |
+| --- | --- | --- |
+| transaction_id | INT, PK | Transaction identifier |
+| sale_date | DATE | Date of sale |
+| sale_time | TIME | Time of sale |
+| customer_id | INT | Customer identifier |
+| gender | VARCHAR | Customer gender |
+| age | INT | Customer age |
+| category | VARCHAR | Clothing, Beauty or Electronics |
+| quantity | INT | Units sold (1 to 4) |
+| price_per_unit | FLOAT | Unit price |
+| cogs | FLOAT | Cost of goods sold |
+| total_sale | FLOAT | quantity × price_per_unit |
 
-## Project Structure
+2,000 transactions, 155 customers, 3 categories.
 
-### 1. Database Setup
+## Repository
 
-- **Database Creation**: The project starts by creating a database named `p1_retail_db`.
-- **Table Creation**: A table named `retail_sales` is created to store the sales data. The table structure includes columns for transaction ID, sale date, sale time, customer ID, gender, age, product category, quantity sold, price per unit, cost of goods sold (COGS), and total sale amount.
+| File | What it does |
+| --- | --- |
+| `retail_sales_setup.sql` | Creates the database and table and loads all 2,000 rows |
+| `sql_query_p1.sql` | Data cleaning, exploration and the business questions |
+
+To run: open `retail_sales_setup.sql` in MySQL Workbench and execute it, then run the queries in `sql_query_p1.sql`.
+
+## Data import: catching silent row loss
+
+The first import through MySQL Workbench's Table Data Import Wizard returned **1,987 rows instead of 2,000**, with no error message. The wizard typed the numeric columns as `INT` and skipped every row with an empty cell.
+
+Fix: I loaded the data through an SQL script, inserting empty cells as `NULL`. Row count after loading: 2,000.
+
+Lesson kept for future projects: always compare row counts against the source after an import.
+
+## Data cleaning decisions
+
+13 rows contain missing values, and they are not all the same kind of problem:
+
+| Rows | What is missing | Decision |
+| --- | --- | --- |
+| 10 | `age` only | **Kept.** The sale itself is complete. Deleting them would remove real revenue. They are excluded automatically from the average age calculation, since `AVG` ignores `NULL`. |
+| 3 | `quantity`, `price_per_unit`, `cogs`, `total_sale` | **Deleted.** With no quantity or amount, the row is not a usable sale. |
+
+The original tutorial deletes all rows with any `NULL`. I chose not to, so revenue figures stay complete.
+
+Rows after cleaning: **1,997**. Total revenue: **911,720**.
+
+## PostgreSQL to MySQL changes
+
+| Original (PostgreSQL) | MySQL version | Reason |
+| --- | --- | --- |
+| `TO_CHAR(sale_date, 'YYYY-MM')` | `DATE_FORMAT(sale_date, '%Y-%m')` | `TO_CHAR` does not exist in MySQL |
+| alias `rank` | alias `rnk` | `RANK` is a reserved word in MySQL 8 |
+| month filter on formatted text | `sale_date >= '2022-11-01' AND sale_date < '2022-12-01'` | Compares dates directly, so an index on `sale_date` could be used |
+
+## Business questions and findings
+
+**1. All sales made on 2022-11-05.**
 
 ```sql
-CREATE DATABASE p1_retail_db;
-
-CREATE TABLE retail_sales
-(
-    transactions_id INT PRIMARY KEY,
-    sale_date DATE,	
-    sale_time TIME,
-    customer_id INT,	
-    gender VARCHAR(10),
-    age INT,
-    category VARCHAR(35),
-    quantity INT,
-    price_per_unit FLOAT,	
-    cogs FLOAT,
-    total_sale FLOAT
-);
-```
-
-### 2. Data Exploration & Cleaning
-
-- **Record Count**: Determine the total number of records in the dataset.
-- **Customer Count**: Find out how many unique customers are in the dataset.
-- **Category Count**: Identify all unique product categories in the dataset.
-- **Null Value Check**: Check for any null values in the dataset and delete records with missing data.
-
-```sql
-SELECT COUNT(*) FROM retail_sales;
-SELECT COUNT(DISTINCT customer_id) FROM retail_sales;
-SELECT DISTINCT category FROM retail_sales;
-
 SELECT * FROM retail_sales
-WHERE 
-    sale_date IS NULL OR sale_time IS NULL OR customer_id IS NULL OR 
-    gender IS NULL OR age IS NULL OR category IS NULL OR 
-    quantity IS NULL OR price_per_unit IS NULL OR cogs IS NULL;
-
-DELETE FROM retail_sales
-WHERE 
-    sale_date IS NULL OR sale_time IS NULL OR customer_id IS NULL OR 
-    gender IS NULL OR age IS NULL OR category IS NULL OR 
-    quantity IS NULL OR price_per_unit IS NULL OR cogs IS NULL;
-```
-
-### 3. Data Analysis & Findings
-
-The following SQL queries were developed to answer specific business questions:
-
-1. **Write a SQL query to retrieve all columns for sales made on '2022-11-05**:
-```sql
-SELECT *
-FROM retail_sales
 WHERE sale_date = '2022-11-05';
 ```
 
-2. **Write a SQL query to retrieve all transactions where the category is 'Clothing' and the quantity sold is more than 4 in the month of Nov-2022**:
-```sql
-SELECT 
-  *
-FROM retail_sales
-WHERE 
-    category = 'Clothing'
-    AND 
-    TO_CHAR(sale_date, 'YYYY-MM') = '2022-11'
-    AND
-    quantity >= 4
-```
+**2. Clothing transactions in November 2022 with quantity of 4 or more.**
 
-3. **Write a SQL query to calculate the total sales (total_sale) for each category.**:
-```sql
-SELECT 
-    category,
-    SUM(total_sale) as net_sale,
-    COUNT(*) as total_orders
-FROM retail_sales
-GROUP BY 1
-```
-
-4. **Write a SQL query to find the average age of customers who purchased items from the 'Beauty' category.**:
-```sql
-SELECT
-    ROUND(AVG(age), 2) as avg_age
-FROM retail_sales
-WHERE category = 'Beauty'
-```
-
-5. **Write a SQL query to find all transactions where the total_sale is greater than 1000.**:
 ```sql
 SELECT * FROM retail_sales
-WHERE total_sale > 1000
+WHERE category = 'Clothing'
+  AND sale_date >= '2022-11-01'
+  AND sale_date <  '2022-12-01'
+  AND quantity >= 4;
 ```
 
-6. **Write a SQL query to find the total number of transactions (transaction_id) made by each gender in each category.**:
-```sql
-SELECT 
-    category,
-    gender,
-    COUNT(*) as total_trans
-FROM retail_sales
-GROUP 
-    BY 
-    category,
-    gender
-ORDER BY 1
-```
+Result: 17 transactions.
 
-7. **Write a SQL query to calculate the average sale for each month. Find out best selling month in each year**:
-```sql
-SELECT 
-       year,
-       month,
-    avg_sale
-FROM 
-(    
-SELECT 
-    EXTRACT(YEAR FROM sale_date) as year,
-    EXTRACT(MONTH FROM sale_date) as month,
-    AVG(total_sale) as avg_sale,
-    RANK() OVER(PARTITION BY EXTRACT(YEAR FROM sale_date) ORDER BY AVG(total_sale) DESC) as rank
-FROM retail_sales
-GROUP BY 1, 2
-) as t1
-WHERE rank = 1
-```
+The original question says "more than 4", but the maximum quantity in the whole dataset is 4, so `quantity > 4` returns nothing. I used `>= 4`, which is what the question most likely intends.
 
-8. **Write a SQL query to find the top 5 customers based on the highest total sales **:
-```sql
-SELECT 
-    customer_id,
-    SUM(total_sale) as total_sales
-FROM retail_sales
-GROUP BY 1
-ORDER BY 2 DESC
-LIMIT 5
-```
+**3. Total sales per category.**
 
-9. **Write a SQL query to find the number of unique customers who purchased items from each category.**:
 ```sql
-SELECT 
-    category,    
-    COUNT(DISTINCT customer_id) as cnt_unique_cs
+SELECT category,
+       SUM(total_sale) AS net_sale,
+       COUNT(*) AS total_orders
 FROM retail_sales
 GROUP BY category
+ORDER BY net_sale DESC;
 ```
 
-10. **Write a SQL query to create each shift and number of orders (Example Morning <12, Afternoon Between 12 & 17, Evening >17)**:
+| Category | Revenue | Orders |
+| --- | --- | --- |
+| Electronics | 313,810 | 684 |
+| Clothing | 311,070 | 701 |
+| Beauty | 286,840 | 612 |
+
+Revenue is spread almost evenly across categories. Electronics leads with fewer orders than Clothing.
+
+**4. Average age of Beauty customers.**
+
 ```sql
-WITH hourly_sale
-AS
-(
-SELECT *,
-    CASE
-        WHEN EXTRACT(HOUR FROM sale_time) < 12 THEN 'Morning'
-        WHEN EXTRACT(HOUR FROM sale_time) BETWEEN 12 AND 17 THEN 'Afternoon'
-        ELSE 'Evening'
-    END as shift
+SELECT ROUND(AVG(age), 2) AS avg_age
 FROM retail_sales
-)
-SELECT 
-    shift,
-    COUNT(*) as total_orders    
-FROM hourly_sale
-GROUP BY shift
+WHERE category = 'Beauty';
 ```
 
-## Findings
+Result: 40.42 (based on 611 of 612 Beauty transactions; one has no age recorded).
 
-- **Customer Demographics**: The dataset includes customers from various age groups, with sales distributed across different categories such as Clothing and Beauty.
-- **High-Value Transactions**: Several transactions had a total sale amount greater than 1000, indicating premium purchases.
-- **Sales Trends**: Monthly analysis shows variations in sales, helping identify peak seasons.
-- **Customer Insights**: The analysis identifies the top-spending customers and the most popular product categories.
+**5. Transactions with total_sale above 1,000.**
 
-## Reports
+```sql
+SELECT * FROM retail_sales
+WHERE total_sale > 1000;
+```
 
-- **Sales Summary**: A detailed report summarizing total sales, customer demographics, and category performance.
-- **Trend Analysis**: Insights into sales trends across different months and shifts.
-- **Customer Insights**: Reports on top customers and unique customer counts per category.
+Result: 306 transactions.
 
-## Conclusion
+**6. Number of transactions by gender in each category.**
 
-This project serves as a comprehensive introduction to SQL for data analysts, covering database setup, data cleaning, exploratory data analysis, and business-driven SQL queries. The findings from this project can help drive business decisions by understanding sales patterns, customer behavior, and product performance.
+```sql
+SELECT category, gender, COUNT(*) AS total_trans
+FROM retail_sales
+GROUP BY category, gender
+ORDER BY category, gender;
+```
 
-## How to Use
+| Category | Female | Male |
+| --- | --- | --- |
+| Beauty | 330 | 282 |
+| Clothing | 347 | 354 |
+| Electronics | 340 | 344 |
 
-1. **Clone the Repository**: Clone this project repository from GitHub.
-2. **Set Up the Database**: Run the SQL scripts provided in the `database_setup.sql` file to create and populate the database.
-3. **Run the Queries**: Use the SQL queries provided in the `analysis_queries.sql` file to perform your analysis.
-4. **Explore and Modify**: Feel free to modify the queries to explore different aspects of the dataset or answer additional business questions.
+Beauty is the only category with a clear gender difference.
 
-## Author - Zero Analyst
+**7. Best selling month in each year.**
 
-This project is part of my portfolio, showcasing the SQL skills essential for data analyst roles. If you have any questions, feedback, or would like to collaborate, feel free to get in touch!
+```sql
+SELECT year, month, avg_sale
+FROM (
+    SELECT YEAR(sale_date)  AS year,
+           MONTH(sale_date) AS month,
+           ROUND(AVG(total_sale), 2) AS avg_sale,
+           RANK() OVER (PARTITION BY YEAR(sale_date)
+                        ORDER BY AVG(total_sale) DESC) AS rnk
+    FROM retail_sales
+    GROUP BY YEAR(sale_date), MONTH(sale_date)
+) AS t
+WHERE rnk = 1;
+```
 
-### Stay Updated and Join the Community
+"Best selling" depends on the metric, and here the two answers differ:
 
-For more content on SQL, data analysis, and other data-related topics, make sure to follow me on social media and join our community:
+| Year | Highest average sale per transaction | Highest total revenue |
+| --- | --- | --- |
+| 2022 | July (541.34) | December (72,880) |
+| 2023 | February (535.53) | December (69,145) |
 
-- **YouTube**: [Subscribe to my channel for tutorials and insights](https://www.youtube.com/@zero_analyst)
-- **Instagram**: [Follow me for daily tips and updates](https://www.instagram.com/zero_analyst/)
-- **LinkedIn**: [Connect with me professionally](https://www.linkedin.com/in/najirr)
-- **Discord**: [Join our community to learn and grow together](https://discord.gg/36h5f2Z5PK)
+The original query ranks by average transaction value. By total revenue, December is the best month in both years, which matches a holiday peak. For a business question about sales volume, total revenue is the more useful metric.
 
-Thank you for your support, and I look forward to connecting with you!
+**8. Top 5 customers by total sales.**
+
+```sql
+SELECT customer_id, SUM(total_sale) AS total_sales
+FROM retail_sales
+GROUP BY customer_id
+ORDER BY total_sales DESC
+LIMIT 5;
+```
+
+| customer_id | Total sales |
+| --- | --- |
+| 3 | 38,440 |
+| 1 | 30,750 |
+| 5 | 30,405 |
+| 2 | 25,295 |
+| 4 | 23,580 |
+
+These 5 customers (out of 155) account for 16.3% of total revenue.
+
+**9. Unique customers per category.**
+
+```sql
+SELECT category, COUNT(DISTINCT customer_id) AS unique_customers
+FROM retail_sales
+GROUP BY category;
+```
+
+| Category | Unique customers |
+| --- | --- |
+| Clothing | 149 |
+| Electronics | 144 |
+| Beauty | 141 |
+
+Most customers buy across all three categories.
+
+**10. Orders per shift (Morning before 12, Afternoon 12 to 17, Evening after 17).**
+
+```sql
+WITH hourly_sale AS (
+    SELECT *,
+        CASE
+            WHEN HOUR(sale_time) < 12 THEN 'Morning'
+            WHEN HOUR(sale_time) BETWEEN 12 AND 17 THEN 'Afternoon'
+            ELSE 'Evening'
+        END AS shift
+    FROM retail_sales
+)
+SELECT shift, COUNT(*) AS total_orders
+FROM hourly_sale
+GROUP BY shift;
+```
+
+| Shift | Orders |
+| --- | --- |
+| Morning | 558 |
+| Afternoon | 377 |
+| Evening | 1,062 |
+
+The boundary matters. `HOUR()` drops the minutes, so a sale at 17:45 counts as hour 17 and lands in Afternoon. 213 sales happen in the 17:00 hour alone. If Afternoon ends at 17:00 sharp (`BETWEEN 12 AND 16`), Afternoon drops to 164 orders and Evening rises to 1,275. Either way, the evening is the busiest period by a wide margin.
+
+## Summary
+
+- Revenue is balanced across the three categories, around 290k to 315k each.
+- December is the strongest month by total revenue in both years.
+- The evening shift brings in more orders than morning and afternoon combined.
+- A small group of customers drives a noticeable share of revenue: the top 5 bring in 16.3%.
+
+## Tools
+
+MySQL 8, MySQL Workbench, Git.
+
+## Author
+
+Bianca Rasinar 
+https://www.linkedin.com/in/bianca-rasinar-b58b38283/
